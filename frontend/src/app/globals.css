@@ -41,7 +41,16 @@ body {
   }
 }
 
-/* Tutorial de campo: el overlay de driver.js oscurece el resto y deja el foco recortado. */
+/* Máscara con el mismo recorte que el overlay: el foco queda nítido. */
+.fuelops-tour-blur {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
 .fuelops-tour-popover {
   max-width: min(20rem, calc(100vw - 2rem));
 }

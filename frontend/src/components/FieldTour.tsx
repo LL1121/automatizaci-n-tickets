@@ -5,6 +5,45 @@ import "driver.js/dist/driver.css";
 import { useCallback, useRef } from "react";
 
 const TOUR_KEY = "fuelops-tour-v1";
+const BLUR_CLASS = "fuelops-tour-blur";
+
+let blurObserver: MutationObserver | null = null;
+
+function syncTourBlur(): void {
+  const overlay = document.querySelector(".driver-overlay");
+  const path = overlay?.querySelector("path");
+  const shape = path?.getAttribute("d");
+  if (!overlay || !shape) return;
+
+  let blur = document.querySelector<HTMLElement>(`.${BLUR_CLASS}`);
+  if (!blur) {
+    blur = document.createElement("div");
+    blur.className = BLUR_CLASS;
+    blur.setAttribute("aria-hidden", "true");
+    document.body.appendChild(blur);
+  }
+
+  const viewBox = overlay.getAttribute("viewBox") ?? "0 0 100 100";
+  const mask = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" preserveAspectRatio="xMinYMin slice"><path fill="white" fill-rule="evenodd" d="${shape}"/></svg>`;
+  const url = `url("data:image/svg+xml,${encodeURIComponent(mask)}")`;
+  blur.style.maskImage = url;
+  blur.style.setProperty("-webkit-mask-image", url);
+}
+
+function watchTourBlur(): void {
+  blurObserver?.disconnect();
+  const overlay = document.querySelector(".driver-overlay");
+  if (!overlay) return;
+  blurObserver = new MutationObserver(() => syncTourBlur());
+  blurObserver.observe(overlay, { attributes: true, subtree: true, attributeFilter: ["d"] });
+  syncTourBlur();
+}
+
+function stopTourBlur(): void {
+  blurObserver?.disconnect();
+  blurObserver = null;
+  document.querySelectorAll(`.${BLUR_CLASS}`).forEach((node) => node.remove());
+}
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -28,10 +67,16 @@ export function useFieldTour() {
       stagePadding: 8,
       stageRadius: 12,
       popoverClass: "fuelops-tour-popover",
-      nextBtnText: "Siguiente →",
-      prevBtnText: "← Atrás",
+      progressText: "{{current}} de {{total}}",
+      nextBtnText: "Siguiente",
+      prevBtnText: "Atrás",
       doneBtnText: "Listo",
+      closeBtnLabel: "Cerrar",
+      onHighlighted: () => {
+        watchTourBlur();
+      },
       onDestroyed: () => {
+        stopTourBlur();
         localStorage.setItem(TOUR_KEY, "1");
       },
       steps: [
@@ -92,6 +137,7 @@ export function useFieldTour() {
 
     driverRef.current = tour;
     tour.drive();
+    watchTourBlur();
   }, []);
 
   return { startTour };
