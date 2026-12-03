@@ -7,10 +7,18 @@ export type PendingTicketStatus =
   | "failed"
   | "quota_blocked";
 
-export interface PendingTicketRecord {
-  id: string;
+export type PlateMatchStatus = "auto" | "confirmed" | "doubt" | "unknown";
+
+export interface PlateDoubtCandidate {
   vehicleId: number;
   patente: string;
+  distance: number;
+}
+
+export interface PendingTicketRecord {
+  id: string;
+  vehicleId: number | null;
+  patente: string | null;
   imageBuffer: ArrayBuffer;
   mimeType: string;
   createdAt: number;
@@ -25,6 +33,11 @@ export interface PendingTicketRecord {
   tipoActividad?: string;
   /** Horómetro cargado a mano. Las fotos viejas no lo tienen. */
   kmOHoras?: number;
+  /** Patente leída por la IA. Puede diferir de la patente asignada. */
+  extractedPatente?: string;
+  /** Cómo se resolvió el vehículo. Los registros viejos no lo tienen. */
+  matchStatus?: PlateMatchStatus;
+  doubtCandidates?: PlateDoubtCandidate[];
 }
 
 interface FuelOpsDB extends DBSchema {
@@ -36,7 +49,7 @@ interface FuelOpsDB extends DBSchema {
 }
 
 const DB_NAME = "fuelops-field";
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 export async function openOfflineDB(): Promise<IDBPDatabase<FuelOpsDB>> {
   return openDB<FuelOpsDB>(DB_NAME, DB_VERSION, {
@@ -44,17 +57,17 @@ export async function openOfflineDB(): Promise<IDBPDatabase<FuelOpsDB>> {
       if (!db.objectStoreNames.contains("pending-tickets")) {
         const store = db.createObjectStore("pending-tickets", { keyPath: "id" });
         store.createIndex("by-created", "createdAt");
-      } else if (oldVersion < 3) {
-        // v3: legajoConductor, nombreConductor, tipoActividad — opcionales en registros viejos
       }
-      // v4: kmOHoras opcional en registros viejos
+      // v3: conductor. v4: kmOHoras. v5: extractedPatente, matchStatus, doubtCandidates.
+      // vehicleId pasa a number | null: los registros viejos tienen un número y siguen siendo válidos.
+      void oldVersion;
     },
   });
 }
 
 export async function putPendingTicket(record: PendingTicketRecord): Promise<void> {
   const db = await openOfflineDB();
-  await db.put("pending-tickets", record);
+  await db.put("pending-tickets", withoutEmpty(record));
 }
 
 export async function deletePendingTicket(id: string): Promise<void> {
@@ -67,9 +80,10 @@ export async function getPendingTicket(id: string): Promise<PendingTicketRecord 
   return db.get("pending-tickets", id);
 }
 
-export async function updatePendingTicket(
-  id: string,
-  patch: Partial<
+type NullablePatchKeys = "lastError" | "nextRetryAt";
+
+export type PendingTicketPatch = Partial<
+  Omit<
     Pick<
       PendingTicketRecord,
       | "status"
@@ -77,16 +91,43 @@ export async function updatePendingTicket(
       | "nextRetryAt"
       | "lastAttemptAt"
       | "patente"
+      | "vehicleId"
+      | "extractedPatente"
+      | "matchStatus"
+      | "doubtCandidates"
       | "legajoConductor"
       | "nombreConductor"
       | "tipoActividad"
-    >
-  >,
-): Promise<void> {
+      | "kmOHoras"
+    >,
+    NullablePatchKeys
+  >
+> & {
+  lastError?: string | null;
+  nextRetryAt?: number | null;
+};
+
+function withoutEmpty(record: PendingTicketRecord): PendingTicketRecord {
+  const next = { ...record };
+  (Object.keys(next) as (keyof PendingTicketRecord)[]).forEach((key) => {
+    if (next[key] === undefined) {
+      delete next[key];
+    }
+  });
+  return next;
+}
+
+export async function updatePendingTicket(id: string, patch: PendingTicketPatch): Promise<void> {
   const db = await openOfflineDB();
   const prev = await db.get("pending-tickets", id);
   if (!prev) return;
-  await db.put("pending-tickets", { ...prev, ...patch });
+  const { lastError, nextRetryAt, ...rest } = patch;
+  const merged: PendingTicketRecord = { ...prev, ...rest };
+  if (lastError === null) delete merged.lastError;
+  else if (lastError !== undefined) merged.lastError = lastError;
+  if (nextRetryAt === null) delete merged.nextRetryAt;
+  else if (nextRetryAt !== undefined) merged.nextRetryAt = nextRetryAt;
+  await db.put("pending-tickets", withoutEmpty(merged));
 }
 
 export async function getAllPendingTickets(): Promise<PendingTicketRecord[]> {
