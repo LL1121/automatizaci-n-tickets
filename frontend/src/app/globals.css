@@ -40,3 +40,18 @@ body {
     @apply bg-blue-50/50 text-xs font-semibold uppercase tracking-wide text-brand;
   }
 }
+
+/* Tutorial de campo: el overlay de driver.js oscurece el resto y deja el foco recortado. */
+.fuelops-tour-popover {
+  max-width: min(20rem, calc(100vw - 2rem));
+}
+
+.fuelops-tour-popover .driver-popover-title {
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.fuelops-tour-popover .driver-popover-description {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
