@@ -1,7 +1,7 @@
 /** Política de reintentos: evitar quemar tokens de Gemini en bucles. */
 
-/** Reintento automático deshabilitado; solo subida manual desde Pendientes. */
-export const AUTO_SYNC_ENABLED = false;
+/** Al volver la red se sube como máximo un ticket por cooldown. Las dudas no entran en este flush. */
+export const AUTO_SYNC_ENABLED = true;
 
 /** Mínimo entre intentos automáticos (si AUTO_SYNC_ENABLED). */
 export const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
