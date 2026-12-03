@@ -46,7 +46,7 @@ export function ConductorStep({
   };
 
   return (
-    <form onSubmit={submit} className="card flex flex-1 flex-col gap-4 p-5">
+    <form data-tour="conductor-step" onSubmit={submit} className="card flex flex-1 flex-col gap-4 p-5">
       <div>
         <h2 className="text-lg font-semibold text-brand">Datos de la carga</h2>
         <p className="mt-1 text-sm text-field-muted">
@@ -115,7 +115,7 @@ export function ConductorStep({
           Continuar a la cámara
         </button>
         <button type="button" onClick={onBack} className="btn-secondary w-full">
-          Volver al vehículo
+          Cerrar sesión
         </button>
       </div>
     </form>
