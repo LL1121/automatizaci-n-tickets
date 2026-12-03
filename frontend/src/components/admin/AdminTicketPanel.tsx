@@ -1,7 +1,7 @@
 "use client";
 
-import type { AdminTicketRow } from "@/lib/admin-api";
-import { patchAdminTicket, ticketImageUrl } from "@/lib/admin-api";
+import type { AdminTicketRow, AdminVehicleRow } from "@/lib/admin-api";
+import { listAdminVehicles, patchAdminTicket, ticketImageUrl } from "@/lib/admin-api";
 import { ImageLightbox } from "@/components/ui/ImageLightbox";
 import { ModalBackdrop } from "@/components/ui/ModalBackdrop";
 import { useEffect, useState } from "react";
@@ -35,9 +35,26 @@ export function AdminTicketPanel({ ticket, onClose, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [imageZoom, setImageZoom] = useState(false);
-  const enHoras = ticket.vehicle_unidad_medida === "HORAS";
+  const [vehicles, setVehicles] = useState<AdminVehicleRow[]>([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(ticket.vehicle_id ?? null);
+  const selectedVehicle = vehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null;
+  const enHoras = (selectedVehicle?.unidad_medida ?? ticket.vehicle_unidad_medida) === "HORAS";
   const etiquetaLectura = enHoras ? "Horas de motor (Horómetro)" : "Km (IA)";
   const etiquetaLecturaOficial = enHoras ? "Horas de motor (Horómetro)" : "Km/Hs oficial";
+
+  useEffect(() => {
+    let cancelled = false;
+    void listAdminVehicles()
+      .then((rows) => {
+        if (!cancelled) setVehicles(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setVehicles([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
@@ -72,6 +89,9 @@ export function AdminTicketPanel({ ticket, onClose, onSaved }: Props) {
       else body.monto = Number.parseFloat(monto.replace(",", "."));
       if (fechaLocal.trim() === "") body.fecha = null;
       else body.fecha = new Date(fechaLocal).toISOString();
+      if (selectedVehicleId !== ticket.vehicle_id) {
+        body.vehicle_id = selectedVehicleId;
+      }
 
       if (body.litros != null && Number.isNaN(body.litros)) throw new Error("Litros inválidos");
       if (body.kilometraje != null && Number.isNaN(body.kilometraje)) {
@@ -174,6 +194,27 @@ export function AdminTicketPanel({ ticket, onClose, onSaved }: Props) {
                   <div>
                     <span className="text-field-muted">Patente</span>
                     <p className="font-mono text-field-text">{ticket.patente ?? "—"}</p>
+                    <div className="mt-2">
+                      <label className="text-xs text-field-muted" htmlFor="reassign-vehicle">
+                        Reasignar vehículo
+                      </label>
+                      <select
+                        id="reassign-vehicle"
+                        value={selectedVehicleId ?? ""}
+                        onChange={(e) => setSelectedVehicleId(e.target.value ? Number(e.target.value) : null)}
+                        className="mt-1 block w-full rounded border border-field-border bg-field-surface px-2 py-1 text-sm"
+                      >
+                        <option value="">— Sin asignar —</option>
+                        {[...vehicles]
+                          .sort((a, b) => (a.alias || a.patente).localeCompare(b.alias || b.patente, "es"))
+                          .map((vehicle) => (
+                            <option key={vehicle.id} value={vehicle.id}>
+                              {vehicle.patente}
+                              {vehicle.alias ? ` · ${vehicle.alias}` : ""}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
                   </div>
                   <div>
                     <span className="text-field-muted">Operario (dispositivo)</span>
