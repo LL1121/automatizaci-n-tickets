@@ -291,6 +291,7 @@ class TicketUpdateBody(BaseModel):
     estacion_servicio: str | None = None
     monto: float | None = None
     tipo_combustible: str | None = None
+    vehicle_id: int | None = None
 
 
 def _ticket_row_dict(r: dict) -> dict[str, Any]:
@@ -586,6 +587,18 @@ def admin_patch_ticket(
         v = updates["tipo_combustible"]
         cleaned = " ".join(str(v or "").split()).upper()
         t.tipo_combustible = (cleaned[:64] if cleaned else "INFINIA DIESEL")
+    if "vehicle_id" in updates:
+        vid = updates["vehicle_id"]
+        if vid is None:
+            t.vehicle_id = None
+        else:
+            linked = db.get(Vehicle, vid)
+            if linked is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Vehículo {vid} no existe en el padrón.",
+                )
+            t.vehicle_id = vid
 
     sync_km_o_horas_from_kilometraje(t)
     apply_ticket_flags(db, t)
@@ -787,6 +800,7 @@ def _vehicle_dict(v: Vehicle) -> dict[str, Any]:
         "unidad_medida": v.unidad_medida or medida_de_consumo(v.unidad_consumo),
         "unidad_consumo": v.unidad_consumo or consumo_de_medida(v.unidad_medida),
         "umbral_desvio": float(v.umbral_desvio if v.umbral_desvio is not None else 0.15),
+        "alias": v.alias,
     }
 
 

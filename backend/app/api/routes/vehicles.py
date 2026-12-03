@@ -25,6 +25,7 @@ def list_vehicles(db: Session = Depends(get_db)) -> list[dict]:
             "tipo": v.tipo,
             "modelo": v.modelo,
             "unidad_medida": v.unidad_medida or medida_de_consumo(v.unidad_consumo),
+            "alias": v.alias,
         }
         for v in rows
     ]

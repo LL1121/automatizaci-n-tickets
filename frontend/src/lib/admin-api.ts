@@ -293,6 +293,7 @@ export async function patchAdminTicket(
     estacion_servicio: string | null;
     monto: number | null;
     tipo_combustible: string | null;
+    vehicle_id?: number | null;
   }>,
 ): Promise<AdminTicketRow> {
   const res = await adminFetch(`${getApiBase()}/admin/tickets/${id}`, {
@@ -317,6 +318,7 @@ export type AdminVehicleRow = {
   unidad_medida: string;
   unidad_consumo: string;
   umbral_desvio: number;
+  alias?: string | null;
 };
 
 export async function listAdminVehicles(): Promise<AdminVehicleRow[]> {

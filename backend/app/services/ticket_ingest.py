@@ -33,6 +33,7 @@ from app.services.consumption import apply_ticket_flags, sync_km_o_horas_from_ki
 from app.services.telemetry import apply_telemetry_flags
 from app.services.image_preprocess import ImagePreprocessError, preprocess_for_vision
 from app.services.plate import format_patente_display, normalize_patente, patentes_coinciden
+from app.services.plate_matcher import match_plate_to_fleet
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,16 @@ def _mentions_vehicle_column(exc: BaseException) -> bool:
     return "vehicle_id" in text or "vehiculo_id" in text
 
 
-IngestStatus = Literal["created", "duplicate", "incomplete", "quota", "ai_error", "preprocess_error", "validation_error"]
+IngestStatus = Literal[
+    "created",
+    "duplicate",
+    "incomplete",
+    "quota",
+    "ai_error",
+    "preprocess_error",
+    "validation_error",
+    "plate_doubt",
+]
 
 
 @dataclass(slots=True)
@@ -57,6 +67,7 @@ class IngestOutcome:
     ticket_dict: dict | None = None
     message: str | None = None
     http_status: int = 200
+    plate_doubt_data: dict | None = None
 
 
 def _normalize_cuit(raw: str) -> str:
@@ -113,7 +124,12 @@ def _parse_fecha(value: str | None) -> datetime | None:
     return parsed
 
 
-def _ticket_to_dict(ticket: Ticket, *, patente_leida: str | None) -> dict:
+def _ticket_to_dict(
+    ticket: Ticket,
+    *,
+    patente_leida: str | None,
+    patente_asignada: str | None = None,
+) -> dict:
     return {
         "id": ticket.id,
         "cuit_proveedor": ticket.cuit_proveedor,
@@ -137,6 +153,7 @@ def _ticket_to_dict(ticket: Ticket, *, patente_leida: str | None) -> dict:
         "confidence_score": ticket.confidence_score,
         "vehicle_id": ticket.vehicle_id,
         "patente_leida": patente_leida,
+        "patente_asignada": patente_asignada,
         "is_verified": ticket.is_verified,
         "ingested_at": ticket.ingested_at.isoformat() if ticket.ingested_at else None,
     }
@@ -156,6 +173,7 @@ def ingest_ticket_image(
     nombre_conductor: str | None = None,
     tipo_actividad: str | None = None,
     km_o_horas: float | None = None,
+    hold_for_confirmation: bool = False,
 ) -> IngestOutcome:
     """Procesa una imagen y la persiste como ticket; devuelve outcome con detalle."""
     settings = get_settings()
@@ -224,15 +242,50 @@ def ingest_ticket_image(
         )
 
     resolved_vehicle_id: int | None = vehicle_id
+    assigned_patente: str | None = None
     if resolved_vehicle_id is None and auto_assign_vehicle and patente_leida:
-        match = db.scalar(select(Vehicle).where(Vehicle.patente == patente_leida))
-        if match is None:
-            for candidate in db.scalars(select(Vehicle)).all():
-                if normalize_patente(candidate.patente) == patente_leida:
-                    match = candidate
-                    break
-        if match is not None:
-            resolved_vehicle_id = match.id
+        if hold_for_confirmation:
+            result = match_plate_to_fleet(patente_leida, extracted.confidence_score, db)
+            if result.status in ("exact", "fuzzy_unique"):
+                resolved_vehicle_id = result.matched_vehicle_id
+                assigned_patente = result.matched_patente
+            elif result.status in ("doubt", "no_match"):
+                return IngestOutcome(
+                    status="plate_doubt",
+                    http_status=422,
+                    message=(
+                        "No se pudo asignar el vehículo automáticamente. "
+                        "Por favor confirmá la patente."
+                    ),
+                    plate_doubt_data={
+                        "patente_leida": patente_leida,
+                        "confidence_score": extracted.confidence_score,
+                        "candidates": [
+                            {
+                                "vehicle_id": candidate.vehicle_id,
+                                "patente": candidate.patente,
+                                "distance": candidate.distance,
+                            }
+                            for candidate in result.candidates
+                        ],
+                    },
+                )
+        else:
+            # Carga de oficina: mismo match exacto de antes. La duda no frena el lote.
+            match = db.scalar(select(Vehicle).where(Vehicle.patente == patente_leida))
+            if match is None:
+                for candidate in db.scalars(select(Vehicle)).all():
+                    if normalize_patente(candidate.patente) == patente_leida:
+                        match = candidate
+                        break
+            if match is not None:
+                resolved_vehicle_id = match.id
+                assigned_patente = match.patente
+
+    if resolved_vehicle_id is not None and assigned_patente is None:
+        linked = db.get(Vehicle, resolved_vehicle_id)
+        if linked is not None:
+            assigned_patente = linked.patente
 
     upload_root: Path = settings.upload_dir
     upload_root.mkdir(parents=True, exist_ok=True)
@@ -326,4 +379,11 @@ def ingest_ticket_image(
         )
 
     db.refresh(ticket)
-    return IngestOutcome(status="created", ticket_dict=_ticket_to_dict(ticket, patente_leida=patente_leida))
+    return IngestOutcome(
+        status="created",
+        ticket_dict=_ticket_to_dict(
+            ticket,
+            patente_leida=patente_leida,
+            patente_asignada=assigned_patente,
+        ),
+    )
