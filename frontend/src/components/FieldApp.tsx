@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useCallback, useEffect, useState } from "react";
 import { CameraCapture } from "@/components/CameraCapture";
 import { ConductorStep } from "@/components/ConductorStep";
+import { isTourSeen, resetTour, useFieldTour } from "@/components/FieldTour";
 import { OperatorGate } from "@/components/OperatorGate";
 import { PlateConfirmStep } from "@/components/PlateConfirmStep";
 
@@ -47,6 +48,7 @@ export function FieldApp() {
   const token = useSessionStore((s) => s.token);
   const operatorName = useSessionStore((s) => s.operatorName);
   const logout = useSessionStore((s) => s.logout);
+  const { startTour } = useFieldTour();
 
   const online = useOnlineStatus();
   const [step, setStep] = useState<Step>("auth");
@@ -92,6 +94,14 @@ export function FieldApp() {
     }
     setStep((prev) => (prev === "auth" ? "conductor" : prev));
   }, [token]);
+
+  useEffect(() => {
+    if (step !== "conductor") return;
+    const timer = window.setTimeout(() => {
+      if (!isTourSeen()) startTour();
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [step, startTour]);
 
   const handleAuthDone = () => {
     setStep("conductor");
@@ -239,6 +249,18 @@ export function FieldApp() {
           </div>
         </div>
         <div className="flex flex-col items-end gap-1 text-right text-xs">
+          {token ? (
+            <button
+              type="button"
+              onClick={() => {
+                resetTour();
+                startTour();
+              }}
+              className="text-xs text-white/70 underline-offset-2 hover:text-white hover:underline"
+            >
+              Tutorial
+            </button>
+          ) : null}
           <span
             data-tour="online-badge"
             className={
